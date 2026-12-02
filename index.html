@@ -428,6 +428,11 @@
         <button onclick="navigateTo('screen-victory')" style="font-size: 8px; padding: 5px; cursor: pointer;">ПОБЕДА</button>
         <button onclick="devAddQR()" style="font-size: 8px; padding: 5px; background: #00843D; color: white; border: none; cursor: pointer;">+1 QR</button>
         <button onclick="devWin()" style="font-size: 8px; padding: 5px; background: #C8A44A; color: black; border: none; cursor: pointer;">🏆 ВСЕ 8</button>
+        <div style="width:100%; display:flex; gap:5px; margin-top:5px;">
+            <input id="reset-uid" type="number" inputmode="numeric" placeholder="ID игрока" style="font-size: 10px; width: 120px; padding: 4px; user-select: text; -webkit-user-select: text;">
+            <button onclick="makeResetLink()" style="font-size: 8px; padding: 5px; background: #ff4444; color: white; border: none; cursor: pointer;">ССЫЛКА СБРОСА</button>
+        </div>
+        <div id="reset-link-out" style="width:100%; max-width:300px; font-size:8px; color:#0f0; word-break:break-all; margin-top:4px; user-select: text; -webkit-user-select: text;"></div>
     </div>
 
 <div id="app">
@@ -688,6 +693,11 @@
     tg.ready();
     // Добавляем ID всех админов в массив через запятую
     const ADMIN_IDS = [620058644]; 
+
+    // Ссылка на твоё мини-приложение (прямая ссылка Mini App), например https://t.me/MyBot/app
+    const APP_LINK = 'https://t.me/ВАШ_БОТ/ВАШ_APP';
+    // Секрет для ссылок сброса (только буквы и цифры). Можешь поменять.
+    const RESET_SECRET = 'jgr7k2';
 
     // Проверяем, есть ли текущий пользователь в списке админов
     if (tg.initDataUnsafe && tg.initDataUnsafe.user && ADMIN_IDS.includes(tg.initDataUnsafe.user.id)) {
@@ -1299,8 +1309,51 @@
         navigateTo('screen-character');
     }
 
+    // --- СБРОС ИГРОКА ПО ССЫЛКЕ (делает админ) ---
+    function kvGet(key, cb) {
+        try {
+            if (tg.CloudStorage) { tg.CloudStorage.getItem(key, (err, val) => cb((err || !val) ? localStorage.getItem(key) : val)); return; }
+        } catch (e) {}
+        cb(localStorage.getItem(key));
+    }
+    function kvSet(key, val) {
+        try {
+            if (tg.CloudStorage) tg.CloudStorage.setItem(key, val, (err) => { if (err) localStorage.setItem(key, val); });
+            else localStorage.setItem(key, val);
+        } catch (e) { localStorage.setItem(key, val); }
+    }
+
+    // Ссылка вида ...?startapp=reset_<ID>_<номер>_<секрет>. Срабатывает один раз для каждого номера и только у игрока с этим ID.
+    function applyRemoteReset(done) {
+        const d = tg.initDataUnsafe || {};
+        const sp = d.start_param;
+        const uid = d.user && d.user.id;
+        if (!sp || !uid || sp.indexOf('reset_') !== 0) return done();
+        const parts = sp.split('_');
+        const id = parts[1], nonce = parts[2], secret = parts[3];
+        if (String(uid) !== id || !nonce || secret !== RESET_SECRET) return done();
+        kvGet('jager_reset_nonce', (last) => {
+            if (last === nonce) return done();
+            kvSet('jager_reset_nonce', nonce);
+            resetGame();
+            done();
+        });
+    }
+
+    function makeResetLink() {
+        const id = (document.getElementById('reset-uid').value || '').trim();
+        const out = document.getElementById('reset-link-out');
+        if (!/^\d+$/.test(id)) { out.innerText = 'Введи числовой ID игрока'; return; }
+        const nonce = Date.now().toString(36);
+        const link = `${APP_LINK}?startapp=reset_${id}_${nonce}_${RESET_SECRET}`;
+        out.innerText = link;
+        try { navigator.clipboard.writeText(link); } catch (e) {}
+    }
+
     loadState(() => { 
-        navigateTo(STATE.currentScreen && document.getElementById(STATE.currentScreen) ? STATE.currentScreen : 'screen-character'); 
+        applyRemoteReset(() => {
+            navigateTo(STATE.currentScreen && document.getElementById(STATE.currentScreen) ? STATE.currentScreen : 'screen-character'); 
+        });
     });
 
     function devAddQR() { 
